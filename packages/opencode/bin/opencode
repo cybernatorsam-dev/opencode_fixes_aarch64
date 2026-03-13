@@ -17,19 +17,8 @@ function run(target) {
   process.exit(code)
 }
 
-const envPath = process.env.OPENCODE_BIN_PATH
-if (envPath) {
-  run(envPath)
-}
-
 const scriptPath = fs.realpathSync(__filename)
 const scriptDir = path.dirname(scriptPath)
-
-//
-const cached = path.join(scriptDir, ".opencode")
-if (fs.existsSync(cached)) {
-  run(cached)
-}
 
 const platformMap = {
   darwin: "darwin",
@@ -40,6 +29,26 @@ const archMap = {
   x64: "x64",
   arm64: "arm64",
   arm: "arm",
+}
+
+function currentPageSize() {
+  for (const args of [["PAGESIZE"], ["PAGE_SIZE"]]) {
+    try {
+      const result = childProcess.spawnSync("getconf", args, {
+        encoding: "utf8",
+        timeout: 1500,
+      })
+      if (result.status !== 0) continue
+      const value = Number.parseInt((result.stdout || "").trim(), 10)
+      if (Number.isFinite(value) && value > 0) return value
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function isLinuxArm64With64kPages() {
+  return platform === "linux" && arch === "arm64" && currentPageSize() === 65536
 }
 
 let platform = platformMap[os.platform()]
@@ -174,6 +183,37 @@ if (!resolved) {
       " package",
   )
   process.exit(1)
+}
+
+if (isLinuxArm64With64kPages()) {
+  console.error(
+    [
+      "OpenCode is currently blocked on Linux arm64 systems with a 64KB page-size kernel.",
+      "",
+      "The upstream binary crashes with SIGABRT on this host class, and normal source builds are also blocked because Bun itself is not yet compatible there.",
+      "",
+      "Workarounds:",
+      "- use an x86_64 host",
+      "- use an arm64 host with 4KB pages",
+      "- wait for upstream 64KB-page-compatible Bun/OpenCode builds",
+      "",
+      "Related issues:",
+      "- https://github.com/anomalyco/opencode/issues/12474",
+      "- https://github.com/anomalyco/opencode/issues/13367",
+      "- https://github.com/oven-sh/bun/issues/6241",
+    ].join("\n"),
+  )
+  process.exit(126)
+}
+
+const envPath = process.env.OPENCODE_BIN_PATH
+if (envPath) {
+  run(envPath)
+}
+
+const cached = path.join(scriptDir, ".opencode")
+if (fs.existsSync(cached)) {
+  run(cached)
 }
 
 run(resolved)
